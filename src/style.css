@@ -671,3 +671,72 @@ footer span { color: #9b7cff; padding: 0 5px; }
     height: 32px;
   }
 }
+/* MICAN MUSIC STUDIO - MIX EXPORT */
+
+.mix-export {
+  margin: 22px 0;
+  padding: 20px;
+  border: 1px solid #514477;
+  border-radius: 13px;
+  background: linear-gradient(135deg, #211d3b, #172238);
+  display: grid;
+  gap: 14px;
+}
+
+.mix-export h3 {
+  margin: 7px 0;
+  color: white;
+  font-size: 18px;
+}
+
+.recording-status {
+  color: #ff718a;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  animation: pulse 1s infinite;
+}
+
+.mixer-master {
+  margin: 22px 0;
+  padding: 17px;
+  border: 1px solid #394767;
+  border-radius: 12px;
+  background: #172238;
+}
+
+.mixer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.master-volume {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #c4cce0;
+  font-size: 12px;
+}
+
+.master-volume input {
+  flex: 1;
+  min-width: 60px;
+}
+
+.master-volume span {
+  min-width: 35px;
+  text-align: right;
+}
+
+@media (max-width: 500px) {
+  .master-volume {
+    flex-wrap: wrap;
+  }
+
+  .master-volume input {
+    flex-basis: 100%;
+  }
+}
+
