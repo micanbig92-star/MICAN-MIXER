@@ -552,3 +552,122 @@ footer span { color: #9b7cff; padding: 0 5px; }
   .welcome { padding: 20px 14px; }
   .hero-art { display: none; }
 }
+
+/* MICAN MUSIC STUDIO - STEP SEQUENCER */
+
+.sequencer-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  margin: 25px 0;
+}
+
+.sequence-tempo {
+  color: #929bb3;
+  font-size: 11px;
+  letter-spacing: 1px;
+}
+
+.sequence-tempo strong {
+  color: #c4aaff;
+  margin-left: 8px;
+  font-size: 16px;
+}
+
+.sequencer {
+  width: 100%;
+  overflow-x: auto;
+  padding-bottom: 12px;
+}
+
+.step-numbers,
+.sequencer-row {
+  display: grid;
+  grid-template-columns: 75px repeat(16, minmax(24px, 1fr));
+  gap: 5px;
+  min-width: 540px;
+  margin-bottom: 9px;
+  align-items: center;
+}
+
+.row-name {
+  color: #b4bfd5;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1px;
+}
+
+.step-number {
+  color: #7886a1;
+  font-size: 10px;
+  text-align: center;
+  padding: 6px 0;
+}
+
+.step-number.current {
+  color: #c6adff;
+  font-weight: 900;
+}
+
+.sequence-cell {
+  height: 35px;
+  border: 1px solid #35415b;
+  border-radius: 6px;
+  background: #1a2439;
+  padding: 0;
+}
+
+.sequence-cell.beat-start {
+  border-left: 2px solid #64708c;
+}
+
+.sequence-cell.enabled {
+  background: #7958d9;
+  border-color: #b49aff;
+  box-shadow: 0 0 10px #7958d955;
+}
+
+.sequence-cell.playing-step {
+  outline: 2px solid #ffffff;
+  outline-offset: 1px;
+}
+
+.sequencer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 20px 0;
+}
+
+.secondary-button {
+  border: 1px solid #3b4865;
+  background: #202c45;
+  color: #dce2f3;
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.secondary-button:hover {
+  border-color: #a68aff;
+  background: #30365b;
+}
+
+@media (max-width: 700px) {
+  .sequencer-controls {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .sequencer-row,
+  .step-numbers {
+    grid-template-columns: 62px repeat(16, 25px);
+    min-width: 500px;
+  }
+
+  .sequence-cell {
+    height: 32px;
+  }
+}
