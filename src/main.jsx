@@ -2,6 +2,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import AdvancedStudio from "./AdvancedStudio";
 import "./style.css";
 
 if ("serviceWorker" in navigator) {
@@ -14,6 +15,9 @@ if ("serviceWorker" in navigator) {
 
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>
-    <App />
+    <>
+      <App />
+      <AdvancedStudio />
+    </>
   </React.StrictMode>
 );
