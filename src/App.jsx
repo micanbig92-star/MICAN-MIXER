@@ -3,19 +3,9 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   Music2, Mic, Disc3, AudioLines, FolderOpen,
   Play, Pause, Square, Plus, Download, Save,
-  Volume2, Trash2, Headphones, Waves, Drum, Upload
+  Volume2, Trash2, Headphones, Waves, Drum, Upload,
+  CircleDot
 } from "lucide-react";
-
-const initialPads = [
-  { name: "KICK", frequency: 90, type: "kick" },
-  { name: "SNARE", frequency: 180, type: "snare" },
-  { name: "CLAP", frequency: 230, type: "clap" },
-  { name: "HI-HAT", frequency: 700, type: "hat" },
-  { name: "OPEN HAT", frequency: 500, type: "openhat" },
-  { name: "TOM", frequency: 130, type: "tom" },
-  { name: "PERC", frequency: 400, type: "perc" },
-  { name: "BASS", frequency: 55, type: "bass" }
-];
 
 const defaultPattern = {
   KICK: [true,false,false,false,true,false,false,false,true,false,false,false,true,false,false,false],
@@ -34,10 +24,12 @@ export default function App() {
   const [playingId, setPlayingId] = useState(null);
   const [masterVolume, setMasterVolume] = useState(80);
   const [message, setMessage] = useState("");
-
   const [pattern, setPattern] = useState(defaultPattern);
   const [isSequencing, setIsSequencing] = useState(false);
   const [currentStep, setCurrentStep] = useState(-1);
+  const [isMixRecording, setIsMixRecording] = useState(false);
+  const [mixUrl, setMixUrl] = useState("");
+  const [mixFileName, setMixFileName] = useState("mican-mix.webm");
 
   const audioContext = useRef(null);
   const recorder = useRef(null);
@@ -46,6 +38,10 @@ export default function App() {
   const fileInput = useRef(null);
   const sequenceStep = useRef(0);
   const patternRef = useRef(pattern);
+  const mediaSources = useRef(new Map());
+  const mixDestination = useRef(null);
+  const mixRecorder = useRef(null);
+  const mixChunks = useRef([]);
 
   function notify(text) {
     setMessage(text);
@@ -93,12 +89,7 @@ export default function App() {
       return;
     }
 
-    if (
-      pad.type === "hat" ||
-      pad.type === "openhat" ||
-      pad.type === "snare" ||
-      pad.type === "clap"
-    ) {
+    if (["hat", "openhat", "snare", "clap"].includes(pad.type)) {
       const duration = pad.type === "openhat" ? 0.35 : 0.16;
       const length = Math.floor(ctx.sampleRate * duration);
       const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
@@ -125,22 +116,15 @@ export default function App() {
         pad.type === "clap" ? 0.35 : 0.45,
         now
       );
-
-      noiseGain.gain.exponentialRampToValueAtTime(
-        0.001,
-        now + duration
-      );
-
+      noiseGain.gain.exponentialRampToValueAtTime(0.001, now + duration);
       noise.start(now);
       return;
     }
 
     oscillator.type = pad.type === "bass" ? "sawtooth" : "triangle";
     oscillator.frequency.setValueAtTime(pad.frequency, now);
-
     gain.gain.setValueAtTime(0.5, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
-
     oscillator.start(now);
     oscillator.stop(now + 0.46);
   }
@@ -161,28 +145,16 @@ export default function App() {
   }
 
   function triggerSequenceStep(step) {
-    const currentPattern = patternRef.current;
+    const p = patternRef.current;
 
-    if (currentPattern.KICK[step]) {
-      playPad({ type: "kick", frequency: 90 });
-    }
-
-    if (currentPattern.SNARE[step]) {
-      playPad({ type: "snare", frequency: 180 });
-    }
-
-    if (currentPattern.HIHAT[step]) {
-      playPad({ type: "hat", frequency: 700 });
-    }
-
-    if (currentPattern.PERC[step]) {
-      playPad({ type: "perc", frequency: 400 });
-    }
+    if (p.KICK[step]) playPad({ type: "kick", frequency: 90 });
+    if (p.SNARE[step]) playPad({ type: "snare", frequency: 180 });
+    if (p.HIHAT[step]) playPad({ type: "hat", frequency: 700 });
+    if (p.PERC[step]) playPad({ type: "perc", frequency: 400 });
   }
 
   function startSequence() {
     if (isSequencing) return;
-
     getAudioContext();
     sequenceStep.current = 0;
     setCurrentStep(-1);
@@ -198,16 +170,12 @@ export default function App() {
   useEffect(() => {
     if (!isSequencing) return;
 
-    const interval = (60000 / bpm) / 4;
-
     const timer = window.setInterval(() => {
       const step = sequenceStep.current;
-
       setCurrentStep(step);
       triggerSequenceStep(step);
-
       sequenceStep.current = (step + 1) % 16;
-    }, interval);
+    }, (60000 / bpm) / 4);
 
     return () => window.clearInterval(timer);
   }, [isSequencing, bpm]);
@@ -221,10 +189,7 @@ export default function App() {
         return;
       }
 
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: true
-      });
-
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;
       chunks.current = [];
 
@@ -232,16 +197,13 @@ export default function App() {
       recorder.current = mediaRecorder;
 
       mediaRecorder.ondataavailable = event => {
-        if (event.data.size > 0) {
-          chunks.current.push(event.data);
-        }
+        if (event.data.size) chunks.current.push(event.data);
       };
 
       mediaRecorder.onstop = () => {
         const blob = new Blob(chunks.current, {
           type: mediaRecorder.mimeType || "audio/webm"
         });
-
         const url = URL.createObjectURL(blob);
 
         setRecordedUrl(old => {
@@ -251,33 +213,33 @@ export default function App() {
 
         stream.getTracks().forEach(track => track.stop());
         streamRef.current = null;
-
-        notify("Recording ready. You can download it.");
+        notify("Voice recording is ready.");
       };
 
       mediaRecorder.start();
       setRecording(true);
-      notify("Recording started");
-    } catch (error) {
-      notify("Microphone permission was not granted or is unavailable.");
+      notify("Recording started.");
+    } catch {
+      notify("Microphone permission is unavailable.");
     }
   }
 
   function stopRecording() {
-    if (recorder.current && recorder.current.state !== "inactive") {
+    if (recorder.current?.state === "recording") {
       recorder.current.stop();
     }
-
     setRecording(false);
   }
 
-  // IMPORTED AUDIO TRACKS
+  // AUDIO IMPORT
 
   function addAudio(event) {
     const files = Array.from(event.target.files || []);
 
     const newTracks = files.map(file => ({
-      id: crypto.randomUUID(),
+      id: crypto.randomUUID
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random()}`,
       name: file.name,
       url: URL.createObjectURL(file),
       volume: 80,
@@ -287,8 +249,36 @@ export default function App() {
     setTracks(current => [...current, ...newTracks]);
     event.target.value = "";
 
-    if (newTracks.length) {
-      notify(`${newTracks.length} audio track(s) imported`);
+    if (newTracks.length) notify(`${newTracks.length} track(s) imported.`);
+  }
+
+  function getTrackAudio(track) {
+    return document.getElementById(`audio-${track.id}`);
+  }
+
+  function connectTrackForMix(track) {
+    const ctx = getAudioContext();
+    const audio = getTrackAudio(track);
+
+    if (!ctx || !audio || !mixDestination.current) return;
+
+    let source = mediaSources.current.get(track.id);
+
+    if (!source) {
+      try {
+        source = ctx.createMediaElementSource(audio);
+        source.connect(ctx.destination);
+        mediaSources.current.set(track.id, source);
+      } catch {
+        notify("Could not prepare this track for mix recording.");
+        return;
+      }
+    }
+
+    try {
+      source.connect(mixDestination.current);
+    } catch {
+      // It may already be connected to the recording destination.
     }
   }
 
@@ -300,13 +290,18 @@ export default function App() {
       audio.currentTime = 0;
     }
 
+    const source = mediaSources.current.get(id);
+
+    if (source) {
+      try {
+        source.disconnect();
+      } catch {}
+      mediaSources.current.delete(id);
+    }
+
     setTracks(current => {
       const track = current.find(item => item.id === id);
-
-      if (track) {
-        URL.revokeObjectURL(track.url);
-      }
-
+      if (track) URL.revokeObjectURL(track.url);
       return current.filter(item => item.id !== id);
     });
 
@@ -320,35 +315,39 @@ export default function App() {
       )
     );
 
-    const audio = document.getElementById(`audio-${id}`);
+    const track = tracks.find(item => item.id === id);
+    const audio = track && getTrackAudio(track);
 
-    if (audio) {
-      audio.volume = (volume / 100) * (masterVolume / 100);
-    }
+    if (audio) audio.volume = (volume / 100) * (masterVolume / 100);
+  }
+
+  function changeMasterVolume(value) {
+    setMasterVolume(value);
+
+    tracks.forEach(track => {
+      const audio = getTrackAudio(track);
+      if (audio) audio.volume = (track.volume / 100) * (value / 100);
+    });
   }
 
   function toggleTrack(track) {
-    const audio = document.getElementById(`audio-${track.id}`);
-
+    const audio = getTrackAudio(track);
     if (!audio) return;
 
     if (!audio.paused) {
       audio.pause();
-      setPlayingId(current =>
-        current === track.id || current === "all" ? null : current
-      );
-    } else {
-      audio.volume = (track.volume / 100) * (masterVolume / 100);
-
-      audio.play()
-        .then(() => setPlayingId(track.id))
-        .catch(() => notify("Could not play this audio file."));
-
-      audio.onended = () => setPlayingId(null);
+      setPlayingId(null);
+      return;
     }
-  }
 
-  // PLAY ALL TRACKS TOGETHER
+    audio.volume = (track.volume / 100) * (masterVolume / 100);
+
+    audio.play()
+      .then(() => setPlayingId(track.id))
+      .catch(() => notify("Could not play this audio file."));
+
+    audio.onended = () => setPlayingId(null);
+  }
 
   function playAllTracks() {
     if (!tracks.length) {
@@ -356,31 +355,21 @@ export default function App() {
       return;
     }
 
-    const audioElements = tracks.map(track =>
-      document.getElementById(`audio-${track.id}`)
-    );
-
-    audioElements.forEach((audio, index) => {
+    tracks.forEach(track => {
+      const audio = getTrackAudio(track);
       if (!audio) return;
 
+      audio.volume = (track.volume / 100) * (masterVolume / 100);
       audio.currentTime = 0;
-      audio.volume =
-        (tracks[index].volume / 100) * (masterVolume / 100);
-
-      audio.play().catch(() => {
-        notify("One or more tracks could not play.");
-      });
+      audio.play().catch(() => notify("A track could not play."));
     });
 
     setPlayingId("all");
   }
 
-  // STOP ALL TRACKS
-
   function stopAllTracks() {
     tracks.forEach(track => {
-      const audio = document.getElementById(`audio-${track.id}`);
-
+      const audio = getTrackAudio(track);
       if (audio) {
         audio.pause();
         audio.currentTime = 0;
@@ -390,18 +379,87 @@ export default function App() {
     setPlayingId(null);
   }
 
-  // MASTER VOLUME
+  // RECORD THE COMBINED IMPORTED TRACKS
 
-  function changeMasterVolume(value) {
-    setMasterVolume(value);
+  async function startMixRecording() {
+    if (!tracks.length) {
+      notify("Import audio tracks before recording a mix.");
+      return;
+    }
 
-    tracks.forEach(track => {
-      const audio = document.getElementById(`audio-${track.id}`);
+    if (!window.MediaRecorder) {
+      notify("Mix recording is not supported by this browser.");
+      return;
+    }
 
-      if (audio) {
-        audio.volume = (track.volume / 100) * (value / 100);
+    try {
+      const ctx = getAudioContext();
+      if (!ctx) return;
+
+      if (!mixDestination.current) {
+        mixDestination.current = ctx.createMediaStreamDestination();
       }
-    });
+
+      tracks.forEach(connectTrackForMix);
+
+      const stream = mixDestination.current.stream;
+      const mimeTypes = [
+        "audio/webm;codecs=opus",
+        "audio/webm",
+        "audio/ogg;codecs=opus"
+      ];
+
+      const supportedType = mimeTypes.find(type =>
+        MediaRecorder.isTypeSupported?.(type)
+      );
+
+      const mixRecorderInstance = supportedType
+        ? new MediaRecorder(stream, { mimeType: supportedType })
+        : new MediaRecorder(stream);
+
+      mixChunks.current = [];
+
+      mixRecorderInstance.ondataavailable = event => {
+        if (event.data.size) mixChunks.current.push(event.data);
+      };
+
+      mixRecorderInstance.onstop = () => {
+        const type = mixRecorderInstance.mimeType || "audio/webm";
+        const blob = new Blob(mixChunks.current, { type });
+        const url = URL.createObjectURL(blob);
+
+        setMixUrl(old => {
+          if (old) URL.revokeObjectURL(old);
+          return url;
+        });
+
+        setMixFileName(
+          `mican-${projectName.trim().replace(/[^a-z0-9-_]/gi, "-") || "mix"}.webm`
+        );
+
+        notify("Your combined mix is ready to download.");
+      };
+
+      mixRecorder.current = mixRecorderInstance;
+      mixRecorderInstance.start();
+
+      setIsMixRecording(true);
+      playAllTracks();
+      notify("Mix recording started. Your tracks are playing.");
+    } catch (error) {
+      notify("Could not start mix recording on this device.");
+    }
+  }
+
+  function stopMixRecording() {
+    const activeRecorder = mixRecorder.current;
+
+    if (activeRecorder?.state === "recording") {
+      activeRecorder.stop();
+    }
+
+    setIsMixRecording(false);
+    stopAllTracks();
   }
 
   // PROJECT SETTINGS
@@ -411,16 +469,13 @@ export default function App() {
       name: projectName,
       bpm,
       pattern,
+      masterVolume,
       updatedAt: new Date().toISOString(),
       trackNames: tracks.map(track => track.name)
     };
 
     try {
-      localStorage.setItem(
-        "mican-studio-project",
-        JSON.stringify(project)
-      );
-
+      localStorage.setItem("mican-studio-project", JSON.stringify(project));
       notify("Project settings saved on this device.");
     } catch {
       notify("Could not save project settings.");
@@ -436,14 +491,10 @@ export default function App() {
       if (saved) {
         setProjectName(saved.name || "My First Beat");
         setBpm(saved.bpm || 110);
-
-        if (saved.pattern) {
-          setPattern(saved.pattern);
-        }
+        setMasterVolume(saved.masterVolume ?? 80);
+        if (saved.pattern) setPattern(saved.pattern);
       }
-    } catch {
-      // Ignore invalid saved settings.
-    }
+    } catch {}
   }, []);
 
   useEffect(() => {
@@ -452,80 +503,60 @@ export default function App() {
         streamRef.current.getTracks().forEach(track => track.stop());
       }
 
-      if (audioContext.current) {
-        audioContext.current.close();
+      if (recorder.current?.state === "recording") {
+        recorder.current.stop();
       }
+
+      if (mixRecorder.current?.state === "recording") {
+        mixRecorder.current.stop();
+      }
+
+      tracks.forEach(track => URL.revokeObjectURL(track.url));
+
+      if (recordedUrl) URL.revokeObjectURL(recordedUrl);
+      if (mixUrl) URL.revokeObjectURL(mixUrl);
+
+      if (audioContext.current) audioContext.current.close();
     };
   }, []);
 
-  // MAIN INTERFACE
-
   return (
     <div className="app">
-
       <aside className="sidebar">
         <div className="brand">
-          <div className="brand-icon">
-            <AudioLines size={25} />
-          </div>
-
-          <div>
-            <strong>MICAN</strong>
-            <span>MUSIC STUDIO</span>
-          </div>
+          <div className="brand-icon"><AudioLines size={25} /></div>
+          <div><strong>MICAN</strong><span>MUSIC STUDIO</span></div>
         </div>
 
         <p className="side-label">WORKSPACE</p>
 
-        <button
-          className={tab === "studio" ? "nav active" : "nav"}
-          onClick={() => setTab("studio")}
-        >
-          <Disc3 /> Studio
-        </button>
-
-        <button
-          className={tab === "beats" ? "nav active" : "nav"}
-          onClick={() => setTab("beats")}
-        >
-          <Drum /> Beat Maker
-        </button>
-
-        <button
-          className={tab === "record" ? "nav active" : "nav"}
-          onClick={() => setTab("record")}
-        >
-          <Mic /> Voice Recording
-        </button>
-
-        <button
-          className={tab === "tracks" ? "nav active" : "nav"}
-          onClick={() => setTab("tracks")}
-        >
-          <Waves /> My Tracks
-        </button>
+        {[
+          ["studio", Disc3, "Studio"],
+          ["beats", Drum, "Beat Maker"],
+          ["record", Mic, "Voice Recording"],
+          ["tracks", Waves, "My Tracks"]
+        ].map(([id, Icon, label]) => (
+          <button
+            key={id}
+            className={tab === id ? "nav active" : "nav"}
+            onClick={() => setTab(id)}
+          >
+            <Icon /> {label}
+          </button>
+        ))}
 
         <div className="sidebar-bottom">
-          <div className="offline">
-            <span /> Studio workspace
-          </div>
-
-          <small>
-            MICAN MUSIC STUDIO
-            <br />
-            Version 1.0.0
-          </small>
+          <div className="offline"><span /> Studio workspace</div>
+          <small>MICAN MUSIC STUDIO<br />Version 1.1.0</small>
         </div>
       </aside>
 
       <main className="main">
-
         <header className="topbar">
           <div>
             <span className="eyebrow">YOUR CREATIVE SPACE</span>
             <h1>Music Studio</h1>
           </div>
-
           <button className="save-button" onClick={saveProject}>
             <Save size={17} /> Save Project
           </button>
@@ -534,7 +565,6 @@ export default function App() {
         <section className="project-bar">
           <div>
             <span className="muted">CURRENT PROJECT</span>
-
             <input
               value={projectName}
               onChange={event => setProjectName(event.target.value)}
@@ -545,7 +575,6 @@ export default function App() {
           <div className="bpm-control">
             <span>BPM</span>
             <strong>{bpm}</strong>
-
             <input
               type="range"
               min="60"
@@ -556,32 +585,17 @@ export default function App() {
           </div>
         </section>
 
-        {/* STUDIO HOME */}
-
         {tab === "studio" && (
           <>
             <section className="welcome">
               <div>
                 <span className="eyebrow">CREATE SOMETHING GREAT</span>
-
-                <h2>
-                  Your sound.
-                  <br />
-                  <em>Your studio.</em>
-                </h2>
-
-                <p>
-                  Make beats, record your voice and build your next song.
-                </p>
-
-                <button
-                  className="primary-button"
-                  onClick={() => setTab("beats")}
-                >
+                <h2>Your sound.<br /><em>Your studio.</em></h2>
+                <p>Make beats, record your voice and build your next song.</p>
+                <button className="primary-button" onClick={() => setTab("beats")}>
                   <Plus size={18} /> Start making music
                 </button>
               </div>
-
               <div className="hero-art">
                 <AudioLines size={115} strokeWidth={1.1} />
                 <span>MICAN<br />STUDIO</span>
@@ -589,105 +603,46 @@ export default function App() {
             </section>
 
             <h3 className="section-heading">Your tools</h3>
-
             <div className="tool-grid">
-              <button
-                className="tool-card purple"
-                onClick={() => setTab("beats")}
-              >
-                <Drum />
-                <strong>Beat Maker</strong>
-                <span>Create drum patterns and rhythms</span>
+              <button className="tool-card purple" onClick={() => setTab("beats")}>
+                <Drum /><strong>Beat Maker</strong><span>Create drum patterns and rhythms</span>
               </button>
-
-              <button
-                className="tool-card blue"
-                onClick={() => setTab("record")}
-              >
-                <Mic />
-                <strong>Voice Recording</strong>
-                <span>Record vocals with your microphone</span>
+              <button className="tool-card blue" onClick={() => setTab("record")}>
+                <Mic /><strong>Voice Recording</strong><span>Record vocals with your microphone</span>
               </button>
-
-              <button
-                className="tool-card orange"
-                onClick={() => fileInput.current?.click()}
-              >
-                <FolderOpen />
-                <strong>Import Audio</strong>
-                <span>Add audio files to your project</span>
+              <button className="tool-card orange" onClick={() => fileInput.current?.click()}>
+                <FolderOpen /><strong>Import Audio</strong><span>Add audio files to your project</span>
               </button>
-
-              <button
-                className="tool-card green"
-                onClick={() => setTab("tracks")}
-              >
-                <Waves />
-                <strong>Track Mixer</strong>
-                <span>Play and control imported tracks</span>
+              <button className="tool-card green" onClick={() => setTab("tracks")}>
+                <Waves /><strong>Track Mixer</strong><span>Mix tracks and export your audio</span>
               </button>
             </div>
           </>
         )}
 
-        {/* BEAT SEQUENCER */}
-
         {tab === "beats" && (
           <section className="panel sequencer-panel">
-
             <div className="panel-heading">
-              <div>
-                <span className="eyebrow">MICAN RHYTHM ENGINE</span>
-                <h2>Beat Sequencer</h2>
-              </div>
-
-              <span className="live-tag">
-                ● {isSequencing ? "PLAYING" : "READY"}
-              </span>
+              <div><span className="eyebrow">MICAN RHYTHM ENGINE</span><h2>Beat Sequencer</h2></div>
+              <span className="live-tag">● {isSequencing ? "PLAYING" : "READY"}</span>
             </div>
 
-            <p className="muted">
-              Build a 16-step drum pattern. Tap the squares to activate or deactivate beats.
-            </p>
+            <p className="muted">Build a 16-step drum pattern by tapping the squares.</p>
 
             <div className="sequencer-controls">
               {!isSequencing ? (
-                <button
-                  className="primary-button"
-                  onClick={startSequence}
-                >
-                  <Play size={17} /> Play Beat
-                </button>
+                <button className="primary-button" onClick={startSequence}><Play size={17} /> Play Beat</button>
               ) : (
-                <button
-                  className="stop-button"
-                  onClick={stopSequence}
-                >
-                  <Square size={17} /> Stop Beat
-                </button>
+                <button className="stop-button" onClick={stopSequence}><Square size={17} /> Stop Beat</button>
               )}
-
-              <span className="sequence-tempo">
-                TEMPO <strong>{bpm} BPM</strong>
-              </span>
+              <span className="sequence-tempo">TEMPO <strong>{bpm} BPM</strong></span>
             </div>
 
             <div className="sequencer">
-
               <div className="step-numbers">
                 <div className="row-name">DRUM</div>
-
-                {Array.from({ length: 16 }, (_, index) => (
-                  <div
-                    key={index}
-                    className={
-                      currentStep === index
-                        ? "step-number current"
-                        : "step-number"
-                    }
-                  >
-                    {index + 1}
-                  </div>
+                {Array.from({ length: 16 }, (_, i) => (
+                  <div key={i} className={currentStep === i ? "step-number current" : "step-number"}>{i + 1}</div>
                 ))}
               </div>
 
@@ -699,19 +654,17 @@ export default function App() {
               ].map(row => (
                 <div className="sequencer-row" key={row.id}>
                   <div className="row-name">{row.label}</div>
-
-                  {pattern[row.id].map((active, index) => (
+                  {pattern[row.id].map((active, i) => (
                     <button
-                      key={index}
-                      aria-label={`${row.label} step ${index + 1}`}
-                      aria-pressed={active}
-                      onClick={() => togglePatternStep(row.id, index)}
+                      key={i}
                       className={[
                         "sequence-cell",
                         active ? "enabled" : "",
-                        currentStep === index ? "playing-step" : "",
-                        index % 4 === 0 ? "beat-start" : ""
+                        currentStep === i ? "playing-step" : "",
+                        i % 4 === 0 ? "beat-start" : ""
                       ].join(" ")}
+                      onClick={() => togglePatternStep(row.id, i)}
+                      aria-label={`${row.label} step ${i + 1}`}
                     />
                   ))}
                 </div>
@@ -719,98 +672,49 @@ export default function App() {
             </div>
 
             <div className="sequencer-actions">
-              <button
-                className="secondary-button"
-                onClick={() => {
-                  stopSequence();
-
-                  setPattern({
-                    KICK: Array(16).fill(false),
-                    SNARE: Array(16).fill(false),
-                    HIHAT: Array(16).fill(false),
-                    PERC: Array(16).fill(false)
-                  });
-                }}
-              >
-                Clear Pattern
-              </button>
-
-              <button
-                className="secondary-button"
-                onClick={() => {
-                  stopSequence();
-                  setPattern(defaultPattern);
-                }}
-              >
-                Reset Pattern
-              </button>
+              <button className="secondary-button" onClick={() => {
+                stopSequence();
+                setPattern({
+                  KICK: Array(16).fill(false),
+                  SNARE: Array(16).fill(false),
+                  HIHAT: Array(16).fill(false),
+                  PERC: Array(16).fill(false)
+                });
+              }}>Clear Pattern</button>
+              <button className="secondary-button" onClick={() => {
+                stopSequence();
+                setPattern(defaultPattern);
+              }}>Reset Pattern</button>
             </div>
-
-            <div className="hint">
-              16 STEPS · 4 DRUM CHANNELS · LIVE RHYTHM PLAYBACK
-            </div>
+            <div className="hint">16 STEPS · 4 DRUM CHANNELS · LIVE RHYTHM PLAYBACK</div>
           </section>
         )}
 
-        {/* VOICE RECORDING */}
-
         {tab === "record" && (
           <section className="panel recording-panel">
-
             <div className="panel-heading">
-              <div>
-                <span className="eyebrow">VOCAL BOOTH</span>
-                <h2>Voice Recording</h2>
-              </div>
-
+              <div><span className="eyebrow">VOCAL BOOTH</span><h2>Voice Recording</h2></div>
               <Mic size={28} />
             </div>
 
             <div className="record-circle">
-              <div
-                className={
-                  recording
-                    ? "record-dot is-recording"
-                    : "record-dot"
-                }
-              />
+              <div className={recording ? "record-dot is-recording" : "record-dot"} />
             </div>
 
-            <h3>
-              {recording ? "Recording in progress" : "Ready to record?"}
-            </h3>
-
-            <p className="muted">
-              Allow microphone access when your device asks.
-            </p>
+            <h3>{recording ? "Recording in progress" : "Ready to record?"}</h3>
+            <p className="muted">Allow microphone access when your device asks.</p>
 
             {!recording ? (
-              <button
-                className="record-button"
-                onClick={startRecording}
-              >
-                <Mic size={19} /> Start Recording
-              </button>
+              <button className="record-button" onClick={startRecording}><Mic size={19} /> Start Recording</button>
             ) : (
-              <button
-                className="stop-button"
-                onClick={stopRecording}
-              >
-                <Square size={17} /> Stop Recording
-              </button>
+              <button className="stop-button" onClick={stopRecording}><Square size={17} /> Stop Recording</button>
             )}
 
             {recordedUrl && (
               <div className="record-result">
                 <strong>Your recording is ready</strong>
-
                 <audio controls src={recordedUrl} />
-
-                <a
-                  className="download-button"
-                  href={recordedUrl}
-                  download="mican-vocal-recording.webm"
-                >
+                <a className="download-button" href={recordedUrl} download="mican-vocal-recording.webm">
                   <Download size={17} /> Download recording
                 </a>
               </div>
@@ -818,85 +722,68 @@ export default function App() {
           </section>
         )}
 
-        {/* TRACK MIXER */}
-
         {tab === "tracks" && (
           <section className="panel">
-
             <div className="panel-heading">
-              <div>
-                <span className="eyebrow">AUDIO WORKSPACE</span>
-                <h2>Track Mixer</h2>
-              </div>
-
-              <button
-                className="primary-button small"
-                onClick={() => fileInput.current?.click()}
-              >
+              <div><span className="eyebrow">AUDIO WORKSPACE</span><h2>Track Mixer</h2></div>
+              <button className="primary-button small" onClick={() => fileInput.current?.click()}>
                 <Upload size={17} /> Import Audio
               </button>
             </div>
 
             {tracks.length > 0 && (
-              <div
-                style={{
-                  margin: "22px 0",
-                  padding: "17px",
-                  border: "1px solid #394767",
-                  borderRadius: "12px",
-                  background: "#172238"
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    flexWrap: "wrap",
-                    gap: "12px",
-                    marginBottom: "20px"
-                  }}
-                >
-                  <button
-                    className="primary-button"
-                    onClick={playAllTracks}
-                  >
-                    <Play size={17} /> Play All
-                  </button>
-
-                  <button
-                    className="stop-button"
-                    onClick={stopAllTracks}
-                  >
-                    <Square size={17} /> Stop All
-                  </button>
+              <div className="mixer-master">
+                <div className="mixer-actions">
+                  <button className="primary-button" onClick={playAllTracks}><Play size={17} /> Play All</button>
+                  <button className="stop-button" onClick={stopAllTracks}><Square size={17} /> Stop All</button>
                 </div>
 
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "12px",
-                    color: "#c4cce0",
-                    fontSize: "12px",
-                    flexWrap: "wrap"
-                  }}
-                >
+                <div className="master-volume">
                   <Volume2 size={19} />
-
                   <strong>MASTER VOLUME</strong>
-
                   <input
                     type="range"
                     min="0"
                     max="100"
                     value={masterVolume}
-                    onChange={event =>
-                      changeMasterVolume(Number(event.target.value))
-                    }
-                    style={{ flex: 1, minWidth: "80px" }}
+                    onChange={event => changeMasterVolume(Number(event.target.value))}
                   />
-
                   <span>{masterVolume}%</span>
                 </div>
+              </div>
+            )}
+
+            {tracks.length > 0 && (
+              <div className="mix-export">
+                <div>
+                  <span className="eyebrow">FINISHED MIX</span>
+                  <h3>Record your combined tracks</h3>
+                  <p className="muted">Records the imported tracks playing together.</p>
+                </div>
+
+                {!isMixRecording ? (
+                  <button className="record-button" onClick={startMixRecording}>
+                    <CircleDot size={18} /> Record Mix
+                  </button>
+                ) : (
+                  <button className="stop-button" onClick={stopMixRecording}>
+                    <Square size={17} /> Stop & Finish Mix
+                  </button>
+                )}
+
+                {isMixRecording && (
+                  <p className="recording-status">● MIX RECORDING IN PROGRESS</p>
+                )}
+
+                {mixUrl && !isMixRecording && (
+                  <div className="record-result">
+                    <strong>Your finished mix is ready</strong>
+                    <audio controls src={mixUrl} />
+                    <a className="download-button" href={mixUrl} download={mixFileName}>
+                      <Download size={17} /> Download finished mix
+                    </a>
+                  </div>
+                )}
               </div>
             )}
 
@@ -904,12 +791,8 @@ export default function App() {
               <div className="empty">
                 <Headphones size={45} />
                 <h3>No tracks yet</h3>
-                <p>Import an audio file to begin your mix.</p>
-
-                <button
-                  className="primary-button"
-                  onClick={() => fileInput.current?.click()}
-                >
+                <p>Import audio files to begin your mix.</p>
+                <button className="primary-button" onClick={() => fileInput.current?.click()}>
                   <Plus size={17} /> Add audio track
                 </button>
               </div>
@@ -917,56 +800,33 @@ export default function App() {
               <div className="track-list">
                 {tracks.map((track, index) => (
                   <div className="track" key={track.id}>
-
-                    <div className="track-icon">
-                      <Music2 />
-                    </div>
-
+                    <div className="track-icon"><Music2 /></div>
                     <div className="track-info">
                       <strong>{track.name}</strong>
                       <span>Audio track {index + 1}</span>
                     </div>
 
-                    <button
-                      className="icon-button"
-                      onClick={() => toggleTrack(track)}
-                      aria-label="Play or pause"
-                    >
+                    <button className="icon-button" onClick={() => toggleTrack(track)} aria-label="Play or pause">
                       {playingId === track.id ? <Pause /> : <Play />}
                     </button>
 
                     <div className="volume-control">
                       <Volume2 size={16} />
-
                       <input
                         type="range"
                         min="0"
                         max="100"
                         value={track.volume}
-                        onChange={event =>
-                          changeVolume(
-                            track.id,
-                            Number(event.target.value)
-                          )
-                        }
+                        onChange={event => changeVolume(track.id, Number(event.target.value))}
                       />
-
                       <span>{track.volume}%</span>
                     </div>
 
-                    <button
-                      className="icon-button danger"
-                      onClick={() => removeTrack(track.id)}
-                      aria-label="Delete track"
-                    >
+                    <button className="icon-button danger" onClick={() => removeTrack(track.id)} aria-label="Delete track">
                       <Trash2 />
                     </button>
 
-                    <audio
-                      id={`audio-${track.id}`}
-                      src={track.url}
-                      preload="metadata"
-                    />
+                    <audio id={`audio-${track.id}`} src={track.url} preload="metadata" />
                   </div>
                 ))}
               </div>
@@ -983,14 +843,10 @@ export default function App() {
           onChange={addAudio}
         />
 
-        <footer>
-          MICAN MUSIC STUDIO <span>·</span> CREATE WITHOUT LIMITS
-        </footer>
-
+        <footer>MICAN MUSIC STUDIO <span>·</span> CREATE WITHOUT LIMITS</footer>
       </main>
 
       {message && <div className="toast">{message}</div>}
-
     </div>
   );
 }
