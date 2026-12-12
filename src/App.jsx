@@ -306,11 +306,32 @@ export default function App() {
   }
 
   useEffect(() => {
-    if (!playing) return;
-    stopSequence();
-    startSequence();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bpm]);
+  if (!playing) return;
+
+  if (sequenceTimer.current) {
+    clearInterval(sequenceTimer.current);
+  }
+
+  sequenceTimer.current = window.setInterval(() => {
+    const step = sequenceStep.current;
+    setCurrentStep(step);
+
+    ROWS.forEach(row => {
+      if (patternRef.current[row][step]) {
+        playSound(row.toLowerCase());
+      }
+    });
+
+    sequenceStep.current = (step + 1) % 16;
+  }, 60000 / bpm / 4);
+
+  return () => {
+    if (sequenceTimer.current) {
+      clearInterval(sequenceTimer.current);
+      sequenceTimer.current = null;
+    }
+  };
+}, [bpm]);
 
   async function importAudio(event) {
     const files = Array.from(event.target.files || []);
