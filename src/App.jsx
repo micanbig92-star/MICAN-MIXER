@@ -32,6 +32,7 @@ export default function App() {
   const [recording, setRecording] = useState(false);
   const [recordedUrl, setRecordedUrl] = useState("");
   const [playingId, setPlayingId] = useState(null);
+  const [masterVolume, setMasterVolume] = useState(80);
   const [message, setMessage] = useState("");
 
   const [pattern, setPattern] = useState(defaultPattern);
@@ -292,6 +293,13 @@ export default function App() {
   }
 
   function removeTrack(id) {
+    const audio = document.getElementById(`audio-${id}`);
+
+    if (audio) {
+      audio.pause();
+      audio.currentTime = 0;
+    }
+
     setTracks(current => {
       const track = current.find(item => item.id === id);
 
@@ -302,9 +310,7 @@ export default function App() {
       return current.filter(item => item.id !== id);
     });
 
-    if (playingId === id) {
-      setPlayingId(null);
-    }
+    setPlayingId(null);
   }
 
   function changeVolume(id, volume) {
@@ -317,7 +323,7 @@ export default function App() {
     const audio = document.getElementById(`audio-${id}`);
 
     if (audio) {
-      audio.volume = volume / 100;
+      audio.volume = (volume / 100) * (masterVolume / 100);
     }
   }
 
@@ -326,13 +332,13 @@ export default function App() {
 
     if (!audio) return;
 
-    if (playingId === track.id) {
+    if (!audio.paused) {
       audio.pause();
-      setPlayingId(null);
+      setPlayingId(current =>
+        current === track.id || current === "all" ? null : current
+      );
     } else {
-      document.querySelectorAll("audio").forEach(item => item.pause());
-
-      audio.volume = track.volume / 100;
+      audio.volume = (track.volume / 100) * (masterVolume / 100);
 
       audio.play()
         .then(() => setPlayingId(track.id))
@@ -340,6 +346,62 @@ export default function App() {
 
       audio.onended = () => setPlayingId(null);
     }
+  }
+
+  // PLAY ALL TRACKS TOGETHER
+
+  function playAllTracks() {
+    if (!tracks.length) {
+      notify("Import audio tracks first.");
+      return;
+    }
+
+    const audioElements = tracks.map(track =>
+      document.getElementById(`audio-${track.id}`)
+    );
+
+    audioElements.forEach((audio, index) => {
+      if (!audio) return;
+
+      audio.currentTime = 0;
+      audio.volume =
+        (tracks[index].volume / 100) * (masterVolume / 100);
+
+      audio.play().catch(() => {
+        notify("One or more tracks could not play.");
+      });
+    });
+
+    setPlayingId("all");
+  }
+
+  // STOP ALL TRACKS
+
+  function stopAllTracks() {
+    tracks.forEach(track => {
+      const audio = document.getElementById(`audio-${track.id}`);
+
+      if (audio) {
+        audio.pause();
+        audio.currentTime = 0;
+      }
+    });
+
+    setPlayingId(null);
+  }
+
+  // MASTER VOLUME
+
+  function changeMasterVolume(value) {
+    setMasterVolume(value);
+
+    tracks.forEach(track => {
+      const audio = document.getElementById(`audio-${track.id}`);
+
+      if (audio) {
+        audio.volume = (track.volume / 100) * (value / 100);
+      }
+    });
   }
 
   // PROJECT SETTINGS
@@ -643,9 +705,7 @@ export default function App() {
                       key={index}
                       aria-label={`${row.label} step ${index + 1}`}
                       aria-pressed={active}
-                      onClick={() =>
-                        togglePatternStep(row.id, index)
-                      }
+                      onClick={() => togglePatternStep(row.id, index)}
                       className={[
                         "sequence-cell",
                         active ? "enabled" : "",
@@ -777,6 +837,69 @@ export default function App() {
               </button>
             </div>
 
+            {tracks.length > 0 && (
+              <div
+                style={{
+                  margin: "22px 0",
+                  padding: "17px",
+                  border: "1px solid #394767",
+                  borderRadius: "12px",
+                  background: "#172238"
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    gap: "12px",
+                    marginBottom: "20px"
+                  }}
+                >
+                  <button
+                    className="primary-button"
+                    onClick={playAllTracks}
+                  >
+                    <Play size={17} /> Play All
+                  </button>
+
+                  <button
+                    className="stop-button"
+                    onClick={stopAllTracks}
+                  >
+                    <Square size={17} /> Stop All
+                  </button>
+                </div>
+
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "12px",
+                    color: "#c4cce0",
+                    fontSize: "12px",
+                    flexWrap: "wrap"
+                  }}
+                >
+                  <Volume2 size={19} />
+
+                  <strong>MASTER VOLUME</strong>
+
+                  <input
+                    type="range"
+                    min="0"
+                    max="100"
+                    value={masterVolume}
+                    onChange={event =>
+                      changeMasterVolume(Number(event.target.value))
+                    }
+                    style={{ flex: 1, minWidth: "80px" }}
+                  />
+
+                  <span>{masterVolume}%</span>
+                </div>
+              </div>
+            )}
+
             {tracks.length === 0 ? (
               <div className="empty">
                 <Headphones size={45} />
@@ -827,6 +950,8 @@ export default function App() {
                           )
                         }
                       />
+
+                      <span>{track.volume}%</span>
                     </div>
 
                     <button
