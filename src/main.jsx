@@ -4,6 +4,7 @@ import ReactDOM from "react-dom/client";
 import App from "./App";
 import AdvancedStudio from "./AdvancedStudio";
 import AdvancedMixer from "./AdvancedMixer";
+import StudioExport from "./StudioExport";
 import "./style.css";
 
 if ("serviceWorker" in navigator) {
@@ -20,6 +21,7 @@ ReactDOM.createRoot(document.getElementById("root")).render(
       <App />
       <AdvancedStudio />
       <AdvancedMixer />
+      <StudioExport />
     </>
   </React.StrictMode>
 );
